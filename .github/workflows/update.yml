@@ -1,0 +1,91 @@
+name: Verify and update Laravel CLI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: laravel-cli-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.release.outputs.release }}
+      changed: ${{ steps.release.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the latest stable release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(jq -c . release.json)
+          candidate=$current
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            candidate=$(gh api repos/laravel/cli-releases/releases/latest | python3 scripts/update-release.py | jq -c .)
+          fi
+
+          changed=false
+          if [[ "$current" != "$candidate" ]]; then
+            changed=true
+          fi
+
+          printf 'release=%s\nchanged=%s\n' "$candidate" "$changed" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: resolve
+    if: needs.resolve.outputs.changed == 'true' || github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+      - name: Build the flake and check the version
+        shell: bash
+        env:
+          RELEASE: ${{ needs.resolve.outputs.release }}
+        run: |
+          jq . <<< "$RELEASE" > release.json
+          version=$(jq -r .version release.json)
+          package=$(nix build --no-link --print-out-paths)
+          actual=$("$package/bin/laravel" --version)
+          printf '%s\n' "$actual"
+          test "$actual" = "Laravel CLI $version"
+
+  publish:
+    needs: [resolve, verify]
+    if: needs.resolve.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Publish the verified version
+        shell: bash
+        env:
+          RELEASE: ${{ needs.resolve.outputs.release }}
+        run: |
+          jq . <<< "$RELEASE" > release.json
+          version=$(jq -r .version release.json)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release.json
+          git commit -m "Update Laravel CLI to v$version"
+          git push origin HEAD:refs/heads/main
