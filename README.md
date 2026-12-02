@@ -4,20 +4,47 @@ Flake para os [binários oficiais da Laravel CLI](https://github.com/laravel/cli
 
 No Windows, use a versão Linux pelo WSL. Para Macs Intel, o flake fixa o nixpkgs 26.05, a última série com suporte a essa arquitetura.
 
-## Uso
+## Executar a CLI
 
 ```sh
 nix run github:FelipeMalacarne/laravel-cli-flake -- --version
 nix shell github:FelipeMalacarne/laravel-cli-flake
 ```
 
-Para usar em outro flake, adicione o input:
+## Usar em um dev shell
+
+Adicione o input ao seu flake.
 
 ```nix
 inputs.laravel-cli.url = "github:FelipeMalacarne/laravel-cli-flake";
 ```
 
-Em um dev shell com flake-parts, `inputs'` já seleciona o pacote da plataforma.
+### Flake Nix
+
+Use a mesma plataforma para o shell e o pacote da Laravel CLI. Ajuste a lista de plataformas de acordo com o seu projeto.
+
+```nix
+outputs =
+  { nixpkgs, laravel-cli, ... }:
+  let
+    systems = [
+      "x86_64-linux"
+      "aarch64-linux"
+      "aarch64-darwin"
+    ];
+  in
+  {
+    devShells = nixpkgs.lib.genAttrs systems (system: {
+      default = nixpkgs.legacyPackages.${system}.mkShell {
+        packages = [ laravel-cli.packages.${system}.default ];
+      };
+    });
+  };
+```
+
+### Flake com flake-parts
+
+Em `perSystem`, `inputs'` seleciona o pacote para a plataforma do shell.
 
 ```nix
 perSystem = { inputs', pkgs, ... }: {
@@ -27,9 +54,18 @@ perSystem = { inputs', pkgs, ... }: {
 };
 ```
 
-O overlay `inputs.laravel-cli.overlays.default` adiciona `pkgs.laravel-cli` ao conjunto de pacotes de configurações que já aplicam overlays, como NixOS e Home Manager.
-
 O `flake.lock` fixa a versão usada pelo projeto. Para avançar essa versão, rode `nix flake update laravel-cli` no projeto que consome o pacote.
+
+## Usar como overlay
+
+Aplique o overlay se quiser usar `pkgs.laravel-cli` no seu conjunto de pacotes.
+
+```nix
+pkgs = import inputs.nixpkgs {
+  inherit system;
+  overlays = [ inputs.laravel-cli.overlays.default ];
+};
+```
 
 ## Atualizações
 
