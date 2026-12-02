@@ -14,25 +14,29 @@
   outputs =
     inputs:
     let
-      release = builtins.fromJSON (builtins.readFile ./release.json);
+      inherit (inputs) nixpkgs nixpkgs-darwin-intel;
+      release = nixpkgs.lib.importJSON ./release.json;
+
+      overlay = final: _prev: {
+        laravel-cli = final.callPackage ./package.nix { };
+      };
     in
     inputs.flake-parts.lib.mkFlake { inherit inputs; } {
       systems = builtins.attrNames release.platforms;
 
-      flake.overlays.default = final: _prev: {
-        laravel-cli = final.callPackage ./package.nix { };
-      };
+      flake.overlays.default = overlay;
 
       perSystem =
         { pkgs, system, ... }:
-        let
-          nixpkgs = if system == "x86_64-darwin" then inputs.nixpkgs-darwin-intel else inputs.nixpkgs;
-        in
         {
-          _module.args.pkgs = import nixpkgs {
-            inherit system;
-            overlays = [ inputs.self.overlays.default ];
-          };
+          _module.args.pkgs =
+            let
+              source = if system == "x86_64-darwin" then nixpkgs-darwin-intel else nixpkgs;
+            in
+            import source {
+              inherit system;
+              overlays = [ overlay ];
+            };
 
           packages = {
             inherit (pkgs) laravel-cli;

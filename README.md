@@ -17,14 +17,17 @@ Para usar em outro flake, adicione o input:
 inputs.laravel-cli.url = "github:FelipeMalacarne/laravel-cli-flake";
 ```
 
-Ao importar o nixpkgs, aplique o overlay para usar `pkgs.laravel-cli` nos pacotes do ambiente.
+Em um dev shell com flake-parts, `inputs'` já seleciona o pacote da plataforma.
 
 ```nix
-pkgs = import inputs.nixpkgs {
-  inherit system;
-  overlays = [ inputs.laravel-cli.overlays.default ];
+perSystem = { inputs', pkgs, ... }: {
+  devShells.default = pkgs.mkShell {
+    packages = [ inputs'.laravel-cli.packages.default ];
+  };
 };
 ```
+
+O overlay `inputs.laravel-cli.overlays.default` adiciona `pkgs.laravel-cli` ao conjunto de pacotes de configurações que já aplicam overlays, como NixOS e Home Manager.
 
 O `flake.lock` fixa a versão usada pelo projeto. Para avançar essa versão, rode `nix flake update laravel-cli` no projeto que consome o pacote.
 
